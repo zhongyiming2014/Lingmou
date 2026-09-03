@@ -22,6 +22,11 @@ public class RobotController : MonoBehaviour
     public float animationBlendTime = 0.14f;
     public float actionSettleTime = 0.02f;
 
+    [Header("Pickup Alignment")]
+    public bool faceTargetBeforePickup = true;
+    public float pickupFacingDuration = 0.35f;
+    public float pickupFacingToleranceDegrees = 2.0f;
+
     [Header("Pickup Timing")]
     public float pickUpAttachDelay = 2.15f;
     public float pickUpFinishDelay = 1.45f;
@@ -220,6 +225,11 @@ public class RobotController : MonoBehaviour
 
     private IEnumerator PickUp(GameObject crate)
     {
+        if (faceTargetBeforePickup)
+        {
+            yield return StartCoroutine(FaceTarget(crate));
+        }
+
         ResetDirectionalFlags();
         SetAnimatorBool("w", false);
         SetAnimatorBool("carry", false);
@@ -253,6 +263,50 @@ public class RobotController : MonoBehaviour
             EnterCarryPose();
         }
     }
+
+    private IEnumerator FaceTarget(GameObject target)
+    {
+        if (target == null)
+        {
+            yield break;
+        }
+
+        Vector3 flatDirection = target.transform.position - transform.position;
+        flatDirection.y = 0.0f;
+        if (flatDirection.sqrMagnitude < 0.0001f)
+        {
+            yield break;
+        }
+
+        flatDirection.Normalize();
+        float signedAngle = Vector3.SignedAngle(transform.forward, flatDirection, Vector3.up);
+        float absoluteAngle = Mathf.Abs(signedAngle);
+        if (absoluteAngle <= pickupFacingToleranceDegrees)
+        {
+            yield break;
+        }
+
+        bool turnRight = signedAngle > 0.0f;
+        string boolParameter = turnRight ? "right" : "left";
+        string stateName = turnRight ? StateRightTurn : StateLeftTurn;
+
+        ResetDirectionalFlags();
+        SetAnimatorBool(boolParameter, true);
+        CrossFadeIfPossible(stateName);
+
+        Quaternion startRotation = transform.rotation;
+        Quaternion targetRotation = Quaternion.LookRotation(flatDirection, Vector3.up);
+        float durationScale = Mathf.Clamp(absoluteAngle / 90.0f, 0.35f, 1.5f);
+        float duration = Mathf.Max(0.05f, pickupFacingDuration * durationScale);
+
+        yield return StartCoroutine(InterpolateRotation(startRotation, targetRotation, duration));
+        transform.rotation = targetRotation;
+
+        SetAnimatorBool(boolParameter, false);
+        CrossFadeIfPossible(StateIdle);
+        yield return new WaitForSeconds(actionSettleTime);
+    }
+
 
     private IEnumerator InterpolatePosition(Vector3 startPos, Vector3 targetPos, float duration)
     {
